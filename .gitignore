@@ -1,1 +1,15 @@
+# Rust 编译产物
 /target
+
+# 外部依赖（git 子仓库）
+/musl-1.2.5/
+/musl-install/
+
+# benchmark 编译产物
+/benchmark/*.o
+/benchmark/*.exe
+/benchmark/linux/*.o
+/benchmark/run*.log
+
+# 临时文件
+/tmp/

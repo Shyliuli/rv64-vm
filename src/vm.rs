@@ -10,17 +10,17 @@ pub struct Vm {
 }
 
 impl Vm {
-    pub fn new(mem_size: usize) -> Self {
+    pub fn new(base_addr: u64, mem_size: usize) -> Self {
         Self {
             cpu: Cpu::new(),
-            mem: Memory::new(mem_size),
+            mem: Memory::new(base_addr, mem_size),
         }
     }
 
     /// 加载程序到内存
-    pub fn load_program(&mut self, addr: usize, program: &[u8]) {
+    pub fn load_program(&mut self, addr: u64, program: &[u8]) {
         self.mem.load(addr, program);
-        self.cpu.set_pc(addr as u64);
+        self.cpu.set_pc(addr);
     }
 
     #[allow(dead_code)]
@@ -29,8 +29,8 @@ impl Vm {
         self.cpu.run(&mut self.mem);
     }
 
-    /// 单步执行
-    pub fn step(&mut self) -> bool {
+    /// 单步执行，返回执行的指令数（0 表示停止）
+    pub fn step(&mut self) -> u64 {
         self.cpu.step(&mut self.mem)
     }
 }
