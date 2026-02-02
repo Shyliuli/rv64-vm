@@ -42,18 +42,35 @@
 
 ### 阶段 4：系统调用 + 扩展 ✅
 
-#### 系统调用 (`src/syscall.rs`)
-- [x] ECALL 指令
+#### 系统调用模块 (`src/syscall/`)
+模块已重构为多文件结构：
+- `mod.rs` - 系统调用分发
+- `fd.rs` - 文件描述符表管理
+- `fs.rs` - 文件系统（openat, close, fstat, readlinkat）
+- `io.rs` - I/O（read, write, writev, ioctl）
+- `mem.rs` - 内存管理（brk, mmap, munmap）
+- `misc.rs` - 杂项（clock_gettime, getrandom, prlimit64, riscv_hwprobe）
+- `process.rs` - 进程/线程（set_tid_address, futex, set_robust_list, rseq）
+
+已实现的系统调用：
 - [x] exit (93) / exit_group (94)
-- [x] write (64)
-- [x] read (63)
+- [x] read (63) / write (64) / writev (66)
+- [x] ioctl (29)
+- [x] openat (56) / close (57)
+- [x] fstat (80)
+- [x] readlinkat (78) - 支持 /proc/self/exe
 - [x] brk (214)
 - [x] mmap (222) - 支持 MAP_FIXED 和普通分配
 - [x] munmap (215)
+- [x] mprotect (226) - 忽略
 - [x] clock_gettime (113)
-- [x] ioctl (29)
-- [x] writev (66)
 - [x] set_tid_address (96)
+- [x] futex (98)
+- [x] set_robust_list (99)
+- [x] rseq (293) - 返回 ENOSYS
+- [x] getrandom (278)
+- [x] prlimit64 (261)
+- [x] riscv_hwprobe (258)
 
 #### 内存管理 (`src/memory.rs`)
 - [x] 分段内存模型：main + brk + mmap + stack
@@ -120,11 +137,11 @@ CoreMark 1.0 : 423.220710 / GCC15.1.0 ... / Heap
 - [ ] 环境变量传递（envp）
 
 ### 中期
-- [ ] 文件系统支持（open, close, stat, fstat 等）
+- [ ] 更多文件系统调用（lseek, stat, getcwd 等）
 - [ ] 运行更多真实程序（BusyBox 子集）
 
 ### 长期
 - [ ] 在用户态跑起来 Python（最终目标）
 
 ---
-**最后更新**: 2026-02-01
+**最后更新**: 2026-02-02

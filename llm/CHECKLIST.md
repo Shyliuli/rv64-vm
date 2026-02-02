@@ -70,13 +70,24 @@
 | exit_group | 94 | ✅ |
 | write    | 64   | ✅ |
 | read     | 63   | ✅ |
+| writev   | 66   | ✅ |
+| ioctl    | 29   | ✅ |
+| openat   | 56   | ✅ |
+| close    | 57   | ✅ |
+| fstat    | 80   | ✅ |
+| readlinkat | 78 | ✅ |
 | brk      | 214  | ✅ |
 | mmap     | 222  | ✅ |
 | munmap   | 215  | ✅ |
+| mprotect | 226  | ✅ (忽略) |
 | clock_gettime | 113 | ✅ |
-| ioctl    | 29   | ✅ |
-| writev   | 66   | ✅ |
 | set_tid_address | 96 | ✅ |
+| futex    | 98   | ✅ |
+| set_robust_list | 99 | ✅ |
+| rseq     | 293  | ✅ (ENOSYS) |
+| getrandom | 278 | ✅ |
+| prlimit64 | 261 | ✅ |
+| riscv_hwprobe | 258 | ✅ |
 
 ### 内存管理
 - [x] 分段内存模型（main + brk + mmap + stack）
@@ -104,15 +115,17 @@
 - [ ] envp 环境变量
 
 ### 文件系统
-- [ ] open (56)
-- [ ] close (57)
-- [ ] fstat (80)
+- [x] openat (56)
+- [x] close (57)
+- [x] fstat (80)
+- [x] readlinkat (78)
 - [ ] lseek (62)
-- [ ] openat (56)
+- [ ] stat/lstat
+- [ ] getcwd
 
 ### 更多程序
 - [ ] BusyBox 子集
 - [ ] Python 解释器
 
 ---
-**最后更新**: 2026-02-01
+**最后更新**: 2026-02-02
