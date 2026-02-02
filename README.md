@@ -2,9 +2,24 @@
 
 一个教育性质的 RISC-V RV64 用户态模拟器，使用 Rust 从零实现。类似 qemu-user，可运行静态链接的 Linux 用户态程序。
 
-## 当前状态：ch2 - CoreMark 里程碑
+## 当前状态：ch3 - MicroPython 里程碑
 
-实现了运行 CoreMark 所需的最小功能集，成功运行基准测试。系统调用仅实现了 11 个（CoreMark 所需），文件系统等功能尚未支持。
+成功运行 MicroPython 解释器，通过 93% 的内置测试（780/837）。
+
+### MicroPython 测试结果
+
+```
+platform=linux arch=rv64imc thread=unsafe float=64-bit unicode
+837 tests performed (26227 individual testcases)
+780 tests passed
+100 tests skipped
+57 tests failed
+```
+
+运行测试：
+```bash
+./test-mpy.sh
+```
 
 ### 已实现功能
 
@@ -16,11 +31,12 @@
 - C 扩展：压缩指令（16-bit）
 - Zicsr：CSR 指令
 
-**系统调用**（仅 CoreMark 所需的 11 个）
-- 进程：exit, exit_group, set_tid_address
+**系统调用**（21 个）
+- 进程：exit, exit_group, set_tid_address, futex, set_robust_list, rseq
 - I/O：read, write, writev, ioctl
-- 内存：brk, mmap, munmap
-- 时间：clock_gettime
+- 文件：openat, close, fstat, newfstatat, readlinkat, getcwd
+- 内存：brk, mmap, munmap, mprotect
+- 杂项：clock_gettime, getrandom, prlimit64, riscv_hwprobe, rt_sigaction
 
 **其他**
 - ELF 加载器（静态链接可执行文件）
@@ -66,7 +82,14 @@ src/
 ├── memory.rs      # 分段内存
 ├── instruction.rs # 指令定义与解码
 ├── elf.rs         # ELF 加载器
-└── syscall.rs     # 系统调用处理
+└── syscall/       # 系统调用处理
+    ├── mod.rs     # 分发
+    ├── fd.rs      # 文件描述符表
+    ├── fs.rs      # 文件系统
+    ├── io.rs      # I/O
+    ├── mem.rs     # 内存管理
+    ├── misc.rs    # 杂项
+    └── process.rs # 进程
 
 llm/               # AI 辅助开发文档
 ├── STATE.md       # 当前状态
@@ -77,9 +100,9 @@ llm/               # AI 辅助开发文档
 
 ## 下一步
 
-- 命令行参数传递（argc/argv）
-- 文件系统支持（open, close, stat 等）
-- 运行更多真实程序
+- 网络支持（socket, poll/select）
+- 更多文件系统调用
+- 信号处理
 
 ## 许可证
 

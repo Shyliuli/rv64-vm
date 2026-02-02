@@ -264,6 +264,9 @@ pub enum Instruction {
     /// ECALL: 环境调用，触发系统调用
     /// 编码: 0x00000073
     Ecall,
+    /// EBREAK: 断点异常
+    /// 编码: 0x00100073
+    Ebreak,
     /// CSRRS rd, csr, rs1 : rd = csr; csr |= rs1
     /// 当 rs1=x0 时，等价于 CSRR rd, csr（只读）
     Csrrs { rd: usize, rs1: usize, csr: u32 },
@@ -643,11 +646,12 @@ pub fn decode_compressed(inst: u16) -> Instruction {
                     let is_rd_zero = rd == 0;
                     let bit12 = (inst >> 12) & 0x1;
                     match (bit12, is_rs2_zero, is_rd_zero) {
-                        (0, true, false) => Instruction::Jalr { rd: 0, rs1: rd, imm: 0 },
-                        (0, false, _) => Instruction::Add { rd, rs1: 0, rs2 },
-                        (1, true, false) => Instruction::Jalr { rd: 1, rs1: rd, imm: 0 },
-                        (1, false, _) => Instruction::Add { rd, rs1: rd, rs2 },
-                        _ => panic!("Illegal C opcode (quadrant 2, funct3=100)"),
+                        (0, true, false) => Instruction::Jalr { rd: 0, rs1: rd, imm: 0 },  // C.JR
+                        (0, false, _) => Instruction::Add { rd, rs1: 0, rs2 },              // C.MV
+                        (1, true, true) => Instruction::Ebreak,                             // C.EBREAK
+                        (1, true, false) => Instruction::Jalr { rd: 1, rs1: rd, imm: 0 },  // C.JALR
+                        (1, false, _) => Instruction::Add { rd, rs1: rd, rs2 },             // C.ADD
+                        _ => panic!("Illegal C opcode (quadrant 2, funct3=100), inst=0x{:04x}, bit12={}, rs2={}, rd={}", inst, bit12, rs2, rd),
                     }
                 }
                 0b101 => {
@@ -996,6 +1000,7 @@ fn decode_i(inst: u32, opcode: u32) -> Instruction {
                     // ECALL/EBREAK
                     match csr {
                         0 => Instruction::Ecall,
+                        1 => Instruction::Ebreak,
                         _ => panic!("Unknown SYSTEM/PRIV instruction: imm={:#x}", csr),
                     }
                 }

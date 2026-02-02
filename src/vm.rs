@@ -3,10 +3,12 @@
 
 use crate::cpu::Cpu;
 use crate::memory::Memory;
+use crate::syscall::FdTable;
 
 pub struct Vm {
     pub cpu: Cpu,
     pub mem: Memory,
+    pub fd_table: FdTable,
 }
 
 impl Vm {
@@ -14,6 +16,7 @@ impl Vm {
         Self {
             cpu: Cpu::new(),
             mem: Memory::new(base_addr, mem_size),
+            fd_table: FdTable::new(),
         }
     }
 
@@ -25,8 +28,8 @@ impl Vm {
 
     #[allow(dead_code)]
     /// 运行 VM
-    pub fn run(&mut self) {
-        self.cpu.run(&mut self.mem);
+    pub fn run(&mut self, exe_path: &str) {
+        self.cpu.run(&mut self.mem, &mut self.fd_table, exe_path);
     }
 
     /// 单步执行，返回执行的指令数（0 表示停止）

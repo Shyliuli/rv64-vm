@@ -9,24 +9,123 @@ use std::fs;
 use elf::ElfFile;
 use memory::Memory;
 use cpu::Cpu;
+use syscall::FdTable;
+
+/// 设置程序栈，返回初始 SP
+/// 栈布局（从高到低）：字符串数据 -> auxv -> envp(NULL) -> envp指针 -> argv(NULL) -> argv指针 -> argc
+fn setup_stack(mem: &mut Memory, elf: &ElfFile, argv: &[&str], envp: &[String]) -> u64 {
+    let mut sp = mem.stack_top();
+
+    // 1. 写入 argv/envp 字符串，记录每个字符串的地址
+    let mut argv_addrs: Vec<u64> = Vec::with_capacity(argv.len());
+    for arg in argv.iter().rev() {
+        let bytes = arg.as_bytes();
+        sp -= (bytes.len() + 1) as u64; // +1 for null terminator
+        sp &= !0xF; // 16 字节对齐
+        for (i, &b) in bytes.iter().enumerate() {
+            mem.write_8(sp + i as u64, b);
+        }
+        mem.write_8(sp + bytes.len() as u64, 0); // null terminator
+        argv_addrs.push(sp);
+    }
+    argv_addrs.reverse(); // 恢复正序
+
+    let mut env_addrs: Vec<u64> = Vec::with_capacity(envp.len());
+    for env in envp.iter().rev() {
+        let bytes = env.as_bytes();
+        sp -= (bytes.len() + 1) as u64;
+        sp &= !0xF;
+        for (i, &b) in bytes.iter().enumerate() {
+            mem.write_8(sp + i as u64, b);
+        }
+        mem.write_8(sp + bytes.len() as u64, 0);
+        env_addrs.push(sp);
+    }
+    env_addrs.reverse();
+
+    // 2. 写入 16 字节随机数（AT_RANDOM 指向这里）
+    sp -= 16;
+    let random_addr = sp;
+    mem.write_64(sp, 0x1234567890abcdef);
+    mem.write_64(sp + 8, 0xfedcba0987654321);
+
+    // 3. auxv（辅助向量）
+    let auxv: &[(u64, u64)] = &[
+        (0, 0),                          // AT_NULL
+        (25, random_addr),               // AT_RANDOM
+        (16, 0),                         // AT_HWCAP
+        (6, 4096),                       // AT_PAGESZ
+        (9, elf.entry()),                // AT_ENTRY
+        (3, elf.base_addr() + 64),       // AT_PHDR
+        (5, elf.phnum() as u64),         // AT_PHNUM
+        (4, 56),                         // AT_PHENT
+    ];
+    for &(key, val) in auxv.iter() {
+        sp -= 16;
+        mem.write_64(sp, key);
+        mem.write_64(sp + 8, val);
+    }
+
+    // 4. envp 结束（NULL）+ envp 指针数组
+    sp -= 8;
+    mem.write_64(sp, 0);
+    for &addr in env_addrs.iter().rev() {
+        sp -= 8;
+        mem.write_64(sp, addr);
+    }
+
+    // 5. argv 结束（NULL）+ argv 指针数组
+    sp -= 8;
+    mem.write_64(sp, 0);
+    for &addr in argv_addrs.iter().rev() {
+        sp -= 8;
+        mem.write_64(sp, addr);
+    }
+
+    // 6. argc
+    sp -= 8;
+    mem.write_64(sp, argv.len() as u64);
+
+    sp
+}
 
 fn main() {
     // 初始化日志（通过 RUST_LOG 环境变量控制）
     // RUST_LOG=debug ./rv64-vm program.elf
     env_logger::init();
+
+    let quiet = std::env::var("RV64_VM_QUIET")
+        .map(|v| v != "0")
+        .unwrap_or(false);
+
+    // 收集命令行参数
+    // ./rv64-vm program.elf arg1 arg2 -> 被模拟程序看到 argv = ["program.elf", "arg1", "arg2"]
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() < 2 {
+        eprintln!("用法: {} <elf文件> [参数...]", args[0]);
+        std::process::exit(1);
+    }
+
     // 读取 ELF 文件
-    let elf_path = std::env::args().nth(1).unwrap_or_else(|| "test.elf".to_string());
+    let elf_path = &args[1];
+    // 转换为绝对路径（glibc 的 _dl_get_origin 要求 /proc/self/exe 返回绝对路径）
+    let elf_path = fs::canonicalize(elf_path)
+        .unwrap_or_else(|e| panic!("无法解析路径 {}: {}", elf_path, e))
+        .to_string_lossy()
+        .to_string();
     let elf_data = fs::read(&elf_path).unwrap_or_else(|e| panic!("无法读取 {}: {}", elf_path, e));
 
     // 解析 ELF
     let elf = ElfFile::new(elf_data).expect("ELF 解析失败");
 
-    println!("=== ELF 信息 ===");
-    println!("入口点: {:#x}", elf.entry());
-    println!("基地址: {:#x}", elf.base_addr());
-    println!("结束地址: {:#x}", elf.end_addr());
-    println!("内存大小: {} 字节", elf.memory_size());
-    println!("可加载段数: {}", elf.segments().len());
+    if !quiet {
+        println!("=== ELF 信息 ===");
+        println!("入口点: {:#x}", elf.entry());
+        println!("基地址: {:#x}", elf.base_addr());
+        println!("结束地址: {:#x}", elf.end_addr());
+        println!("内存大小: {} 字节", elf.memory_size());
+        println!("可加载段数: {}", elf.segments().len());
+    }
 
     // 创建内存（ELF 需要的空间，栈独立管理）
     let mut mem = Memory::new(elf.base_addr(), elf.memory_size());
@@ -38,86 +137,42 @@ fn main() {
     let mut cpu = Cpu::new();
     cpu.set_pc(elf.entry());
 
-    // HACK: 模拟内核 execve 设置栈
-    // 未来应该重构到独立模块，支持传递命令行参数
-    // 详见 llm/STACK_SETUP.md
-    let sp = {
-        let mut sp = mem.stack_top();
-
-        // 先写入 16 字节随机数（AT_RANDOM 指向这里）
-        sp -= 16;
-        let random_addr = sp;
-        // 简单的伪随机数，实际应该用真随机
-        mem.write_64(sp, 0x1234567890abcdef);
-        mem.write_64(sp + 8, 0xfedcba0987654321);
-
-        // auxv（辅助向量）- 从后往前写
-        // AT_NULL (0) - 结束标记
-        sp -= 16;
-        mem.write_64(sp, 0);      // AT_NULL
-        mem.write_64(sp + 8, 0);  // value
-
-        // AT_RANDOM (25) - 16 字节随机数地址，glibc 栈保护需要
-        sp -= 16;
-        mem.write_64(sp, 25);     // AT_RANDOM
-        mem.write_64(sp + 8, random_addr);
-
-        // AT_HWCAP (16) - 硬件能力标志
-        sp -= 16;
-        mem.write_64(sp, 16);     // AT_HWCAP
-        mem.write_64(sp + 8, 0);  // 无特殊硬件能力
-
-        // AT_PAGESZ (6) - 页大小，musl malloc 需要
-        sp -= 16;
-        mem.write_64(sp, 6);      // AT_PAGESZ
-        mem.write_64(sp + 8, 4096);
-
-        // AT_ENTRY (9) - 程序入口点
-        sp -= 16;
-        mem.write_64(sp, 9);      // AT_ENTRY
-        mem.write_64(sp + 8, elf.entry());
-
-        // AT_PHDR (3) - Program Header 地址
-        sp -= 16;
-        mem.write_64(sp, 3);      // AT_PHDR
-        mem.write_64(sp + 8, elf.base_addr() + 64);  // ELF header 后面
-
-        // AT_PHNUM (5) - Program Header 数量
-        sp -= 16;
-        mem.write_64(sp, 5);      // AT_PHNUM
-        mem.write_64(sp + 8, elf.phnum() as u64);
-
-        // AT_PHENT (4) - Program Header 条目大小
-        sp -= 16;
-        mem.write_64(sp, 4);      // AT_PHENT
-        mem.write_64(sp + 8, 56); // sizeof(Elf64_Phdr)
-
-        // envp 结束
-        sp -= 8;
-        mem.write_64(sp, 0);
-        // argv 结束
-        sp -= 8;
-        mem.write_64(sp, 0);
-        // argc = 0
-        sp -= 8;
-        mem.write_64(sp, 0);
-        sp
-    };
+    // 模拟内核 execve 设置栈
+    // 构建被模拟程序的 argv：args[1] 是程序路径，args[2..] 是参数
+    let guest_argv: Vec<&str> = args[1..].iter().map(|s| s.as_str()).collect();
+    let guest_envp: Vec<String> = std::env::vars()
+        .map(|(k, v)| format!("{}={}", k, v))
+        .collect();
+    let sp = setup_stack(&mut mem, &elf, &guest_argv, &guest_envp);
     cpu.write_reg(2, sp);
 
-    println!("\n=== 开始执行 ===");
-    println!("PC: {:#x}, SP: {:#x}, BRK: {:#x}", cpu.pc(), cpu.read_reg(2), mem.get_brk());
+    if !quiet {
+        println!("\n=== 开始执行 ===");
+        println!(
+            "PC: {:#x}, SP: {:#x}, BRK: {:#x}",
+            cpu.pc(),
+            cpu.read_reg(2),
+            mem.get_brk()
+        );
+    }
+
+    // 创建文件描述符表
+    let mut fd_table = FdTable::new();
 
     // 执行程序
-    let total_steps = cpu.run(&mut mem);
-    println!("程序结束（共执行 {} 条指令）", total_steps);
+    let total_steps = cpu.run(&mut mem, &mut fd_table, &elf_path);
+    if !quiet {
+        println!("程序结束（共执行 {} 条指令）", total_steps);
+    }
 
     // 输出寄存器状态
-    println!("\n=== 寄存器状态 ===");
-    for i in 0..32 {
-        let val = cpu.read_reg(i);
-        if val != 0 {
-            println!("x{}: {:#x} ({})", i, val, val);
+    if !quiet {
+        println!("\n=== 寄存器状态 ===");
+        for i in 0..32 {
+            let val = cpu.read_reg(i);
+            if val != 0 {
+                println!("x{}: {:#x} ({})", i, val, val);
+            }
         }
     }
 }

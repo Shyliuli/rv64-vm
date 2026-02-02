@@ -613,6 +613,12 @@ impl Cpu {
                 return false;
             }
 
+            Instruction::Ebreak => {
+                log::info!("EBREAK at PC={:#x}, halting", self.pc - 2);
+                self.state = CpuState::Halt;
+                return false;
+            }
+
             // ========== CSR 指令 ==========
             Instruction::Csrrs { rd, rs1, csr } => {
                 let val = self.read_csr(csr);
@@ -1109,7 +1115,7 @@ impl Cpu {
 
     #[allow(dead_code)]
     /// 运行直到停止
-    pub fn run(&mut self, mem: &mut Memory) -> u64 {
+    pub fn run(&mut self, mem: &mut Memory, fd_table: &mut syscall::FdTable, exe_path: &str) -> u64 {
         let mut count = 0u64;
         loop {
             count += self.step(mem);
@@ -1124,7 +1130,7 @@ impl Cpu {
                 let a5 = self.read_reg(15);
 
                 let (ret, should_halt) = syscall::handle_syscall(
-                    syscall_num, a0, a1, a2, a3, a4, a5, mem,
+                    syscall_num, a0, a1, a2, a3, a4, a5, mem, fd_table, exe_path,
                 );
 
                 // 返回值写入 a0

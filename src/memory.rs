@@ -184,6 +184,25 @@ impl Memory {
         mem[offset..offset + len].to_vec()
     }
 
+    /// 读取以 null 结尾的 C 字符串
+    pub fn read_cstring(&self, addr: u64) -> String {
+        let ptr = self.ptr(addr) as *const i8;
+        let cstr = unsafe { std::ffi::CStr::from_ptr(ptr) };
+        cstr.to_string_lossy().into_owned()
+    }
+
+    /// 获取指向 guest 内存的只读指针
+    pub fn ptr(&self, addr: u64) -> *const u8 {
+        let (mem, offset) = self.translate(addr);
+        mem[offset..].as_ptr()
+    }
+
+    /// 获取指向 guest 内存的可写指针
+    pub fn ptr_mut(&mut self, addr: u64) -> *mut u8 {
+        let (mem, offset) = self.translate_mut(addr);
+        mem[offset..].as_mut_ptr()
+    }
+
     // ========== 写入操作 ==========
 
     pub fn write_8(&mut self, addr: u64, value: u8) {
