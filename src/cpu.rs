@@ -1,6 +1,6 @@
+use crate::host::HostContext;
 /// CPU 模块
 /// 实现 RISC-V RV64IMFD 的 CPU 核心
-
 use crate::instruction::{decode, decode_compressed, Instruction};
 use crate::memory::Memory;
 use crate::syscall;
@@ -13,20 +13,36 @@ fn fclass_f32(bits: u32) -> u64 {
 
     if exp == 0xFF {
         if frac == 0 {
-            if sign == 1 { 1 << 0 } else { 1 << 7 }  // ±Inf
+            if sign == 1 {
+                1 << 0
+            } else {
+                1 << 7
+            } // ±Inf
         } else if (frac >> 22) & 1 == 0 {
-            1 << 8  // signaling NaN
+            1 << 8 // signaling NaN
         } else {
-            1 << 9  // quiet NaN
+            1 << 9 // quiet NaN
         }
     } else if exp == 0 {
         if frac == 0 {
-            if sign == 1 { 1 << 3 } else { 1 << 4 }  // ±0
+            if sign == 1 {
+                1 << 3
+            } else {
+                1 << 4
+            } // ±0
         } else {
-            if sign == 1 { 1 << 2 } else { 1 << 5 }  // subnormal
+            if sign == 1 {
+                1 << 2
+            } else {
+                1 << 5
+            } // subnormal
         }
     } else {
-        if sign == 1 { 1 << 1 } else { 1 << 6 }  // normal
+        if sign == 1 {
+            1 << 1
+        } else {
+            1 << 6
+        } // normal
     }
 }
 
@@ -38,7 +54,11 @@ fn fclass_f64(bits: u64) -> u64 {
 
     if exp == 0x7FF {
         if frac == 0 {
-            if sign == 1 { 1 << 0 } else { 1 << 7 }
+            if sign == 1 {
+                1 << 0
+            } else {
+                1 << 7
+            }
         } else if (frac >> 51) & 1 == 0 {
             1 << 8
         } else {
@@ -46,12 +66,24 @@ fn fclass_f64(bits: u64) -> u64 {
         }
     } else if exp == 0 {
         if frac == 0 {
-            if sign == 1 { 1 << 3 } else { 1 << 4 }
+            if sign == 1 {
+                1 << 3
+            } else {
+                1 << 4
+            }
         } else {
-            if sign == 1 { 1 << 2 } else { 1 << 5 }
+            if sign == 1 {
+                1 << 2
+            } else {
+                1 << 5
+            }
         }
     } else {
-        if sign == 1 { 1 << 1 } else { 1 << 6 }
+        if sign == 1 {
+            1 << 1
+        } else {
+            1 << 6
+        }
     }
 }
 
@@ -99,7 +131,11 @@ impl Cpu {
         // 初始化缓存，使用无效的 PC (u64::MAX) 表示空条目
         let empty_entry = ICacheEntry {
             pc: u64::MAX,
-            inst: Instruction::Add { rd: 0, rs1: 0, rs2: 0 }, // 占位
+            inst: Instruction::Add {
+                rd: 0,
+                rs1: 0,
+                rs2: 0,
+            }, // 占位
             len: 4,
         };
         Self {
@@ -125,39 +161,37 @@ impl Cpu {
         }
     }
 
-    /// 读取浮点寄存器（作为 f64 位模式）
-    fn read_freg(&self, idx: usize) -> u64 {
-        self.fregs[idx]
-    }
-
-    /// 写入浮点寄存器
-    fn write_freg(&mut self, idx: usize, value: u64) {
-        self.fregs[idx] = value;
-    }
-
     /// 读取 CSR 寄存器
     /// 支持用户模式可读的 CSR：cycle, time, instret, 浮点 CSR
     fn read_csr(&self, csr: u32) -> u64 {
         match csr {
             // 浮点 CSR
-            0x001 => 0,                 // fflags (浮点异常标志，简化实现返回 0)
-            0x002 => 0,                 // frm (浮点舍入模式，0 = RNE 最近偶数舍入)
-            0x003 => 0,                 // fcsr (fflags | frm << 5)
+            0x001 => 0, // fflags (浮点异常标志，简化实现返回 0)
+            0x002 => 0, // frm (浮点舍入模式，0 = RNE 最近偶数舍入)
+            0x003 => 0, // fcsr (fflags | frm << 5)
             // 性能计数器
-            0xC00 => self.csr_cycle,    // cycle
-            0xC01 => {                   // time (lazy: 返回当前时间纳秒)
-                let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            0xC00 => self.csr_cycle, // cycle
+            0xC01 => {
+                // time (lazy: 返回当前时间纳秒)
+                let mut ts = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
                 unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
                 (ts.tv_sec as u64) * 1_000_000_000 + (ts.tv_nsec as u64)
             }
-            0xC02 => self.csr_instret,  // instret
-            0xC80 => self.csr_cycle,    // cycleh (RV32 高 32 位，RV64 等同 cycle)
-            0xC81 => {                   // timeh
-                let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            0xC02 => self.csr_instret, // instret
+            0xC80 => self.csr_cycle,   // cycleh (RV32 高 32 位，RV64 等同 cycle)
+            0xC81 => {
+                // timeh
+                let mut ts = libc::timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0,
+                };
                 unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
                 ((ts.tv_sec as u64) * 1_000_000_000 + (ts.tv_nsec as u64)) >> 32
             }
-            0xC82 => self.csr_instret,  // instreth
+            0xC82 => self.csr_instret, // instreth
             _ => {
                 log::warn!("读取未知 CSR: {:#x}", csr);
                 0
@@ -217,7 +251,11 @@ impl Cpu {
                     let inst_word = mem.read_32(current_pc);
                     (decode(inst_word), 4u8)
                 };
-                self.icache[cache_idx] = ICacheEntry { pc: current_pc, inst, len: inst_len };
+                self.icache[cache_idx] = ICacheEntry {
+                    pc: current_pc,
+                    inst,
+                    len: inst_len,
+                };
                 (inst, inst_len)
             };
 
@@ -295,7 +333,11 @@ impl Cpu {
                 self.write_reg(rd, result);
             }
             Instruction::Sltu { rd, rs1, rs2 } => {
-                let result = if self.read_reg(rs1) < self.read_reg(rs2) { 1 } else { 0 };
+                let result = if self.read_reg(rs1) < self.read_reg(rs2) {
+                    1
+                } else {
+                    0
+                };
                 self.write_reg(rd, result);
             }
 
@@ -342,11 +384,19 @@ impl Cpu {
                 self.write_reg(rd, result);
             }
             Instruction::Slti { rd, rs1, imm } => {
-                let result = if (self.read_reg(rs1) as i64) < imm { 1 } else { 0 };
+                let result = if (self.read_reg(rs1) as i64) < imm {
+                    1
+                } else {
+                    0
+                };
                 self.write_reg(rd, result);
             }
             Instruction::Sltiu { rd, rs1, imm } => {
-                let result = if self.read_reg(rs1) < (imm as u64) { 1 } else { 0 };
+                let result = if self.read_reg(rs1) < (imm as u64) {
+                    1
+                } else {
+                    0
+                };
                 self.write_reg(rd, result);
             }
             Instruction::Slli { rd, rs1, shamt } => {
@@ -528,9 +578,9 @@ impl Cpu {
                 let a = self.read_reg(rs1) as i64;
                 let b = self.read_reg(rs2) as i64;
                 let result = if b == 0 {
-                    u64::MAX  // 除以 0 返回 -1
+                    u64::MAX // 除以 0 返回 -1
                 } else if a == i64::MIN && b == -1 {
-                    a as u64  // 溢出情况：返回被除数
+                    a as u64 // 溢出情况：返回被除数
                 } else {
                     (a / b) as u64
                 };
@@ -548,9 +598,9 @@ impl Cpu {
                 let a = self.read_reg(rs1) as i64;
                 let b = self.read_reg(rs2) as i64;
                 let result = if b == 0 {
-                    a as u64  // 除以 0 返回被除数
+                    a as u64 // 除以 0 返回被除数
                 } else if a == i64::MIN && b == -1 {
-                    0  // 溢出情况：返回 0
+                    0 // 溢出情况：返回 0
                 } else {
                     (a % b) as u64
                 };
@@ -1115,7 +1165,13 @@ impl Cpu {
 
     #[allow(dead_code)]
     /// 运行直到停止
-    pub fn run(&mut self, mem: &mut Memory, fd_table: &mut syscall::FdTable, exe_path: &str) -> u64 {
+    pub fn run(
+        &mut self,
+        mem: &mut Memory,
+        fd_table: &mut syscall::FdTable,
+        exe_path: &str,
+        host: &mut HostContext,
+    ) -> u64 {
         let mut count = 0u64;
         loop {
             count += self.step(mem);
@@ -1129,8 +1185,32 @@ impl Cpu {
                 let a4 = self.read_reg(14);
                 let a5 = self.read_reg(15);
 
+                if let Some((ret, should_halt)) =
+                    host.handle_custom_syscall(syscall_num, a0, a1, a2, a3, a4, a5, mem)
+                {
+                    self.write_reg(10, ret);
+                    if should_halt {
+                        self.state = CpuState::Halt;
+                    } else {
+                        self.state = CpuState::Running;
+                    }
+                    if self.state == CpuState::Halt {
+                        break;
+                    }
+                    continue;
+                }
+
                 let (ret, should_halt) = syscall::handle_syscall(
-                    syscall_num, a0, a1, a2, a3, a4, a5, mem, fd_table, exe_path,
+                    syscall_num,
+                    a0,
+                    a1,
+                    a2,
+                    a3,
+                    a4,
+                    a5,
+                    mem,
+                    fd_table,
+                    exe_path,
                 );
 
                 // 返回值写入 a0
@@ -1149,4 +1229,3 @@ impl Cpu {
         count
     }
 }
-

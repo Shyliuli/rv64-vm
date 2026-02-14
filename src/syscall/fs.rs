@@ -1,8 +1,7 @@
+use super::FdTable;
 /// 文件系统相关系统调用
 /// openat, close, fstat, readlinkat
-
 use crate::memory::Memory;
-use super::FdTable;
 use log::debug;
 
 /// openat(dirfd, pathname, flags, mode) - 打开文件
@@ -27,12 +26,59 @@ pub fn sys_openat(
     }
 }
 
+/// mkdirat(dirfd, pathname, mode) - 创建目录
+pub fn sys_mkdirat(dirfd: u64, pathname: u64, mode: u64, mem: &Memory) -> u64 {
+    let path = mem.read_cstring(pathname);
+    debug!("mkdirat: path = {:?}", path);
+    let path_ptr = mem.ptr(pathname) as *const i8;
+    let ret = unsafe { libc::mkdirat(dirfd as i32, path_ptr, mode as u32) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        0
+    }
+}
+
+/// unlinkat(dirfd, pathname, flags) - 删除文件或目录
+pub fn sys_unlinkat(dirfd: u64, pathname: u64, flags: u64, mem: &Memory) -> u64 {
+    let path = mem.read_cstring(pathname);
+    debug!("unlinkat: path = {:?}", path);
+    let path_ptr = mem.ptr(pathname) as *const i8;
+    let ret = unsafe { libc::unlinkat(dirfd as i32, path_ptr, flags as i32) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        0
+    }
+}
+
+/// fcntl(fd, cmd, arg) - 文件控制
+pub fn sys_fcntl(guest_fd: u64, cmd: u64, arg: u64, fd_table: &FdTable) -> u64 {
+    let host_fd = match fd_table.get(guest_fd) {
+        Some(fd) => fd as i32,
+        None => return (-9i64) as u64, // EBADF
+    };
+    let ret = unsafe { libc::fcntl(host_fd, cmd as i32, arg) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        ret as u64
+    }
+}
+
 /// close(fd) - 关闭文件描述符
 pub fn sys_close(guest_fd: u64, fd_table: &mut FdTable) -> u64 {
     match fd_table.close(guest_fd) {
         Some(host_fd) => {
             let ret = unsafe { libc::close(host_fd as i32) };
-            if ret < 0 { (-1i64) as u64 } else { 0 }
+            if ret < 0 {
+                (-1i64) as u64
+            } else {
+                0
+            }
         }
         None => 0, // fd 不存在或是保护的 fd，假装成功
     }
@@ -84,12 +130,7 @@ fn write_stat_to_guest(stat: &libc::stat, statbuf: u64, mem: &mut Memory) {
 
 /// fstat(fd, statbuf) - 获取文件状态
 /// 将 x86_64 stat 转换为 RISC-V stat 布局写入 guest 内存
-pub fn sys_fstat(
-    guest_fd: u64,
-    statbuf: u64,
-    mem: &mut Memory,
-    fd_table: &FdTable,
-) -> u64 {
+pub fn sys_fstat(guest_fd: u64, statbuf: u64, mem: &mut Memory, fd_table: &FdTable) -> u64 {
     let host_fd = match fd_table.get(guest_fd) {
         Some(fd) => fd as i32,
         None => return (-1i64) as u64,
@@ -136,6 +177,28 @@ pub fn sys_readlinkat(
     }
 }
 
+/// getdents64(fd, dirp, count) - 读取目录项
+pub fn sys_getdents64(
+    guest_fd: u64,
+    dirp: u64,
+    count: u64,
+    mem: &mut Memory,
+    fd_table: &FdTable,
+) -> u64 {
+    let host_fd = match fd_table.get(guest_fd) {
+        Some(fd) => fd as i32,
+        None => return (-libc::EBADF as i64) as u64,
+    };
+    let buf_ptr = mem.ptr_mut(dirp) as *mut libc::c_void;
+    let ret = unsafe { libc::syscall(libc::SYS_getdents64, host_fd, buf_ptr, count as usize) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        ret as u64
+    }
+}
+
 /// getcwd(buf, size) - 获取当前工作目录
 pub fn sys_getcwd(buf: u64, size: u64, mem: &mut Memory) -> u64 {
     let buf_ptr = mem.ptr_mut(buf) as *mut i8;
@@ -145,6 +208,74 @@ pub fn sys_getcwd(buf: u64, size: u64, mem: &mut Memory) -> u64 {
         (-(errno as i64)) as u64
     } else {
         buf // 成功返回 buf 地址
+    }
+}
+
+/// faccessat(dirfd, pathname, mode, flags) - 检查文件访问权限
+pub fn sys_faccessat(dirfd: u64, pathname: u64, mode: u64, flags: u64, mem: &Memory) -> u64 {
+    let path = mem.read_cstring(pathname);
+    debug!("faccessat: path = {:?}", path);
+    let path_ptr = mem.ptr(pathname) as *const i8;
+    let ret = unsafe { libc::faccessat(dirfd as i32, path_ptr, mode as i32, flags as i32) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        0
+    }
+}
+
+pub fn sys_fchownat(
+    dirfd: u64,
+    pathname: u64,
+    owner: u64,
+    group: u64,
+    flags: u64,
+    mem: &Memory,
+) -> u64 {
+    let path_ptr = mem.ptr(pathname) as *const i8;
+    let ret = unsafe {
+        libc::fchownat(
+            dirfd as i32,
+            path_ptr,
+            owner as libc::uid_t,
+            group as libc::gid_t,
+            flags as i32,
+        )
+    };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        0
+    }
+}
+
+pub fn sys_renameat2(
+    olddirfd: u64,
+    oldpath: u64,
+    newdirfd: u64,
+    newpath: u64,
+    flags: u64,
+    mem: &Memory,
+) -> u64 {
+    let oldpath_ptr = mem.ptr(oldpath) as *const i8;
+    let newpath_ptr = mem.ptr(newpath) as *const i8;
+    let ret = unsafe {
+        libc::syscall(
+            libc::SYS_renameat2,
+            olddirfd as i32,
+            oldpath_ptr,
+            newdirfd as i32,
+            newpath_ptr,
+            flags,
+        )
+    };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        (-(errno as i64)) as u64
+    } else {
+        0
     }
 }
 

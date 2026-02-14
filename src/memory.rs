@@ -25,7 +25,7 @@ pub struct Memory {
     // brk_base = main_base + main.len()（页对齐）
     brk_base: u64,
     brk_data: Vec<u8>,
-    brk_top: u64,  // 当前 brk 指针
+    brk_top: u64, // 当前 brk 指针
 
     // ========== mmap 区域 ==========
     // 独立的高地址区域，用于 mmap(NULL, ...) 分配
@@ -44,8 +44,8 @@ impl Memory {
     /// main_size: ELF 需要的内存大小
     pub fn new(main_base: u64, main_size: usize) -> Self {
         // brk_base 是 main 结束后的页对齐地址
-        let brk_base = ((main_base + main_size as u64) + PAGE_SIZE as u64 - 1)
-                        & !(PAGE_SIZE as u64 - 1);
+        let brk_base =
+            ((main_base + main_size as u64) + PAGE_SIZE as u64 - 1) & !(PAGE_SIZE as u64 - 1);
         Self {
             main_base,
             main: vec![0; main_size],
@@ -69,6 +69,7 @@ impl Memory {
     }
 
     /// 获取 brk_base（用于调试）
+    #[allow(dead_code)]
     pub fn get_heap_base(&self) -> u64 {
         self.brk_base
     }
@@ -384,9 +385,9 @@ impl Memory {
 /// 内存区域类型
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Region {
-    Main,   // ELF 代码/数据
-    Brk,    // 堆
-    Mmap,   // mmap 区域
-    Stack,  // 栈
+    Main,  // ELF 代码/数据
+    Brk,   // 堆
+    Mmap,  // mmap 区域
+    Stack, // 栈
     Invalid,
 }

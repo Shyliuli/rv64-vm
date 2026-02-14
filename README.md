@@ -2,23 +2,33 @@
 
 一个教育性质的 RISC-V RV64 用户态模拟器，使用 Rust 从零实现。类似 qemu-user，可运行静态链接的 Linux 用户态程序。
 
-## 当前状态：ch3 - MicroPython 里程碑
+## 当前状态：ch4 - CPython 里程碑
 
-成功运行 MicroPython 解释器，通过 93% 的内置测试（780/837）。
+成功运行 CPython 3.15 交互式解释器，支持 REPL 输入输出。
 
-### MicroPython 测试结果
+### CPython 运行结果
 
-```
-platform=linux arch=rv64imc thread=unsafe float=64-bit unicode
-837 tests performed (26227 individual testcases)
-780 tests passed
-100 tests skipped
-57 tests failed
+```bash
+$ ./cpy-rv64.sh
+Python 3.15.0a5+ (heads/main-dirty:957f9fe, Feb  6 2026, 16:01:39) [GCC 15.1.0] on linux
+Type "help", "copyright", "credits" or "license" for more information.
+>>> print("Hello from RV64!")
+Hello from RV64!
+>>> 1 + 1
+2
+>>> exit()
 ```
 
 运行测试：
 ```bash
-./test-mpy.sh
+# 交互式 REPL
+./cpy-rv64.sh
+
+# 单行命令
+./cpy-rv64.sh -c "print(1+1)"
+
+# 运行脚本
+./cpy-rv64.sh script.py
 ```
 
 ### 已实现功能
@@ -31,17 +41,19 @@ platform=linux arch=rv64imc thread=unsafe float=64-bit unicode
 - C 扩展：压缩指令（16-bit）
 - Zicsr：CSR 指令
 
-**系统调用**（21 个）
+**系统调用**（32+ 个）
 - 进程：exit, exit_group, set_tid_address, futex, set_robust_list, rseq
-- I/O：read, write, writev, ioctl
-- 文件：openat, close, fstat, newfstatat, readlinkat, getcwd
-- 内存：brk, mmap, munmap, mprotect
-- 杂项：clock_gettime, getrandom, prlimit64, riscv_hwprobe, rt_sigaction
+- I/O：read, write, readv, writev, lseek, pselect6, ioctl
+- 文件：openat, close, fstat, newfstatat, readlinkat, getcwd, faccessat, mkdirat, unlinkat, fchownat, renameat2, getdents64, fcntl, pipe2
+- 内存：brk, mmap, munmap, mprotect, madvise
+- 杂项：clock_gettime, getrandom, prlimit64, riscv_hwprobe, rt_sigaction, rt_sigprocmask, uname, prctl
+- 进程 ID：getpid, getppid, getuid, geteuid, getgid, getegid, gettid, sysinfo
 
 **其他**
 - ELF 加载器（静态链接可执行文件）
 - 指令缓存（256K 条目）
 - 分段内存模型（main + brk + mmap + stack）
+- 文件描述符表（保护 stdin/stdout/stderr）
 
 ## 快速开始
 
@@ -51,6 +63,12 @@ cargo build --release
 
 # 运行程序
 ./target/release/rv64-vm <elf-file>
+
+# 运行 CPython
+./cpy-rv64.sh
+
+# 运行 MicroPython
+./mpy-rv64.sh
 
 # 运行 CoreMark 基准测试
 ./target/release/rv64-vm benchmark/coremark.exe
@@ -82,6 +100,7 @@ src/
 ├── memory.rs      # 分段内存
 ├── instruction.rs # 指令定义与解码
 ├── elf.rs         # ELF 加载器
+├── host.rs        # 主机交互（SDL framebuffer）
 └── syscall/       # 系统调用处理
     ├── mod.rs     # 分发
     ├── fd.rs      # 文件描述符表
@@ -101,8 +120,8 @@ llm/               # AI 辅助开发文档
 ## 下一步
 
 - 网络支持（socket, poll/select）
-- 更多文件系统调用
 - 信号处理
+- 完整 POSIX 兼容
 
 ## 许可证
 

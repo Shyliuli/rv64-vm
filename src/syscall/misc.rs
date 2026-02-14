@@ -1,6 +1,5 @@
 /// 杂项系统调用
 /// clock_gettime, getrandom, prlimit64, riscv_hwprobe
-
 use crate::memory::Memory;
 
 /// clock_gettime(clk_id, tp) - 获取时钟时间
@@ -88,5 +87,23 @@ pub fn sys_riscv_hwprobe(
         mem.write_64(addr + 8, value);
     }
 
+    0
+}
+
+pub fn sys_uname(buf: u64, mem: &mut Memory) -> u64 {
+    let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
+    let ret = unsafe { libc::uname(&mut uts) };
+    if ret < 0 {
+        let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        return (-(errno as i64)) as u64;
+    }
+
+    let raw = unsafe {
+        std::slice::from_raw_parts(
+            (&uts as *const libc::utsname).cast::<u8>(),
+            std::mem::size_of::<libc::utsname>(),
+        )
+    };
+    mem.write_bytes(buf, raw);
     0
 }

@@ -1,5 +1,6 @@
 mod cpu;
 mod elf;
+mod host;
 mod instruction;
 mod memory;
 mod syscall;
@@ -10,6 +11,7 @@ use elf::ElfFile;
 use memory::Memory;
 use cpu::Cpu;
 use syscall::FdTable;
+use host::HostContext;
 
 /// 设置程序栈，返回初始 SP
 /// 栈布局（从高到低）：字符串数据 -> auxv -> envp(NULL) -> envp指针 -> argv(NULL) -> argv指针 -> argc
@@ -89,6 +91,16 @@ fn setup_stack(mem: &mut Memory, elf: &ElfFile, argv: &[&str], envp: &[String]) 
     sp
 }
 
+struct HostOptions {
+    sdl_fb: bool,
+    sdl_scale: u32,
+}
+
+fn print_usage(program: &str) {
+    eprintln!("用法: {} [--sdl-fb] [--sdl-scale N] <elf文件> [参数...]", program);
+    eprintln!("提示: 在 <elf文件> 前使用 -- 可结束宿主参数解析");
+}
+
 fn main() {
     // 初始化日志（通过 RUST_LOG 环境变量控制）
     // RUST_LOG=debug ./rv64-vm program.elf
@@ -102,12 +114,53 @@ fn main() {
     // ./rv64-vm program.elf arg1 arg2 -> 被模拟程序看到 argv = ["program.elf", "arg1", "arg2"]
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 2 {
-        eprintln!("用法: {} <elf文件> [参数...]", args[0]);
+        print_usage(&args[0]);
+        std::process::exit(1);
+    }
+
+    // 解析宿主参数（放在 elf 路径之前）
+    let mut host_opts = HostOptions {
+        sdl_fb: false,
+        sdl_scale: 2,
+    };
+    let mut idx = 1;
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "--sdl-fb" => {
+                host_opts.sdl_fb = true;
+                idx += 1;
+            }
+            "--sdl-scale" => {
+                if idx + 1 >= args.len() {
+                    print_usage(&args[0]);
+                    std::process::exit(1);
+                }
+                host_opts.sdl_scale = args[idx + 1].parse().unwrap_or(2);
+                idx += 2;
+            }
+            "--" => {
+                idx += 1;
+                break;
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("未知宿主参数: {}", flag);
+                print_usage(&args[0]);
+                std::process::exit(1);
+            }
+            _ => break,
+        }
+    }
+    if idx >= args.len() {
+        print_usage(&args[0]);
         std::process::exit(1);
     }
 
     // 读取 ELF 文件
-    let elf_path = &args[1];
+    let elf_arg = args[idx].clone();
+    idx += 1;
+    let guest_args: Vec<String> = args[idx..].to_vec();
+
+    let elf_path = &elf_arg;
     // 转换为绝对路径（glibc 的 _dl_get_origin 要求 /proc/self/exe 返回绝对路径）
     let elf_path = fs::canonicalize(elf_path)
         .unwrap_or_else(|e| panic!("无法解析路径 {}: {}", elf_path, e))
@@ -138,8 +191,12 @@ fn main() {
     cpu.set_pc(elf.entry());
 
     // 模拟内核 execve 设置栈
-    // 构建被模拟程序的 argv：args[1] 是程序路径，args[2..] 是参数
-    let guest_argv: Vec<&str> = args[1..].iter().map(|s| s.as_str()).collect();
+    // 构建被模拟程序的 argv：elf_arg 是程序路径，guest_args 是参数
+    let mut guest_argv: Vec<&str> = Vec::with_capacity(1 + guest_args.len());
+    guest_argv.push(elf_arg.as_str());
+    for arg in guest_args.iter() {
+        guest_argv.push(arg.as_str());
+    }
     let guest_envp: Vec<String> = std::env::vars()
         .map(|(k, v)| format!("{}={}", k, v))
         .collect();
@@ -158,9 +215,10 @@ fn main() {
 
     // 创建文件描述符表
     let mut fd_table = FdTable::new();
+    let mut host = HostContext::new(host_opts.sdl_fb, host_opts.sdl_scale);
 
     // 执行程序
-    let total_steps = cpu.run(&mut mem, &mut fd_table, &elf_path);
+    let total_steps = cpu.run(&mut mem, &mut fd_table, &elf_path, &mut host);
     if !quiet {
         println!("程序结束（共执行 {} 条指令）", total_steps);
     }

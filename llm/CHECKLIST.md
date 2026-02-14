@@ -3,7 +3,7 @@
 ## 阶段 1：基础指令集实现 ✅ 完成
 
 ### 已完成
-- [x] Memory 结构体（多宽度读写、对齐检查）
+- [x] Memory 结构体（多宽度读写，对齐检查）
 - [x] CPU 结构体（32 寄存器 + PC、x0 特殊处理）
 - [x] VM 组合结构
 - [x] 指令解码框架（6 种类型：R/I/S/B/U/J）
@@ -70,16 +70,30 @@
 | exit_group | 94 | ✅ |
 | write    | 64   | ✅ |
 | read     | 63   | ✅ |
+| readv    | 65   | ✅ |
 | writev   | 66   | ✅ |
+| pselect6 | 72   | ✅ |
+| lseek    | 62   | ✅ |
 | ioctl    | 29   | ✅ |
+| mkdirat  | 34   | ✅ |
+| unlinkat | 35   | ✅ |
+| fchownat | 54   | ✅ |
+| faccessat | 48  | ✅ |
 | openat   | 56   | ✅ |
 | close    | 57   | ✅ |
 | fstat    | 80   | ✅ |
+| newfstatat | 79 | ✅ |
 | readlinkat | 78 | ✅ |
+| renameat2 | 276  | ✅ |
+| getdents64 | 61 | ✅ |
+| fcntl    | 25   | ✅ |
+| pipe2    | 59   | ✅ |
+| getcwd   | 17   | ✅ |
 | brk      | 214  | ✅ |
 | mmap     | 222  | ✅ |
 | munmap   | 215  | ✅ |
 | mprotect | 226  | ✅ (忽略) |
+| madvise  | 233  | ✅ (忽略) |
 | clock_gettime | 113 | ✅ |
 | set_tid_address | 96 | ✅ |
 | futex    | 98   | ✅ |
@@ -88,6 +102,18 @@
 | getrandom | 278 | ✅ |
 | prlimit64 | 261 | ✅ |
 | riscv_hwprobe | 258 | ✅ |
+| uname    | 160  | ✅ |
+| prctl    | 167  | ✅ |
+| getpid   | 172  | ✅ |
+| getppid  | 173  | ✅ |
+| gettid   | 178  | ✅ |
+| getuid   | 174  | ✅ |
+| geteuid  | 175  | ✅ |
+| getgid   | 176  | ✅ |
+| getegid  | 177  | ✅ |
+| sysinfo  | 179  | ✅ |
+| rt_sigaction | 134 | ✅ |
+| rt_sigprocmask | 135 | ✅ |
 
 ### 内存管理
 - [x] 分段内存模型（main + brk + mmap + stack）
@@ -101,6 +127,10 @@
 - [x] 浮点 CSR（fflags, frm, fcsr）
 - [x] 性能计数器（cycle, time, instret）
 
+### 文件描述符表
+- [x] 保护 stdin/stdout/stderr（映射到高位 fd）
+- [x] dup/dup3 支持
+
 ### 验收标准
 - [x] 能运行 "Hello, World!" 程序
 - [x] 程序能正常退出
@@ -108,24 +138,53 @@
 
 ---
 
-## 阶段 5：扩展功能（下一阶段）
+## 阶段 5：CPython 里程碑 ✅ 完成
 
 ### 命令行参数
-- [ ] argc/argv 传递
-- [ ] envp 环境变量
+- [x] argc/argv 传递
+- [x] envp 环境变量
 
 ### 文件系统
 - [x] openat (56)
 - [x] close (57)
 - [x] fstat (80)
+- [x] newfstatat (79)
 - [x] readlinkat (78)
-- [ ] lseek (62)
-- [ ] stat/lstat
-- [ ] getcwd
+- [x] lseek (62)
+- [x] faccessat (48)
+- [x] getcwd (17)
+- [x] mkdirat (34)
+- [x] unlinkat (35)
+- [x] fchownat (54)
+- [x] renameat2 (276)
+- [x] getdents64 (61)
+- [x] fcntl (25)
+- [x] pipe2 (59)
 
 ### 更多程序
-- [ ] BusyBox 子集
-- [ ] Python 解释器
+- [x] MicroPython 解释器
+- [x] **CPython 3.15 解释器** ✅
 
 ---
-**最后更新**: 2026-02-02
+
+## 阶段 6：后续功能（待完成）
+
+### 网络支持
+- [ ] socket (198)
+- [ ] connect (203)
+- [ ] accept (204)
+- [ ] bind (200)
+- [ ] listen (201)
+- [ ] poll/select (73/62)
+
+### 信号处理
+- [ ] sigaction (134)
+- [ ] sigprocmask (135)
+- [ ] kill (129)
+
+### 其他
+- [ ] 更多文件系统调用
+
+---
+
+**最后更新**: 2026-02-14

@@ -1,23 +1,21 @@
 /// ELF 加载器模块
 /// 解析和加载 RV64 ELF 可执行文件
-
 use crate::memory::Memory;
 
 // ==================== 常量定义 ====================
 
 const ELF_MAGIC: [u8; 4] = [0x7F, b'E', b'L', b'F'];
-const ELFCLASS64: u8 = 2;      // 64 位
-const ELFDATA2LSB: u8 = 1;     // 小端
-const ET_EXEC: u16 = 2;        // 可执行文件
-const EM_RISCV: u16 = 0xF3;    // RISC-V 架构
-const PT_LOAD: u32 = 1;        // 可加载段
+const ELFCLASS64: u8 = 2; // 64 位
+const ELFDATA2LSB: u8 = 1; // 小端
+const ET_EXEC: u16 = 2; // 可执行文件
+const EM_RISCV: u16 = 0xF3; // RISC-V 架构
+const PT_LOAD: u32 = 1; // 可加载段
 
 // ==================== 数据结构 ====================
 
 /// Program Header - 描述一个段如何加载到内存
 #[derive(Debug, Clone)]
 pub struct ProgramHeader {
-    pub segment_type: u32,
     pub file_offset: u64,
     pub virtual_addr: u64,
     pub file_size: u64,
@@ -28,12 +26,12 @@ pub struct ProgramHeader {
 /// 在构造时完成所有解析工作，之后通过 getter 获取信息
 #[derive(Debug)]
 pub struct ElfFile {
-    data: Vec<u8>,                    // 原始文件数据
-    entry: u64,                       // 入口点地址
-    base_addr: u64,                   // 最低加载地址
-    end_addr: u64,                    // 最高加载地址
-    loadable_segments: Vec<ProgramHeader>,  // 所有 PT_LOAD 段
-    phnum: u16,                       // Program Header 总数
+    data: Vec<u8>,                         // 原始文件数据
+    entry: u64,                            // 入口点地址
+    base_addr: u64,                        // 最低加载地址
+    end_addr: u64,                         // 最高加载地址
+    loadable_segments: Vec<ProgramHeader>, // 所有 PT_LOAD 段
+    phnum: u16,                            // Program Header 总数
 }
 
 impl ElfFile {
@@ -80,17 +78,18 @@ impl ElfFile {
                 return Err("Program Header 超出文件范围");
             }
 
-            let segment_type = u32::from_le_bytes(data[offset..offset+4].try_into().unwrap());
-            if segment_type != PT_LOAD {
+            let _segment_type = u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap());
+            if _segment_type != PT_LOAD {
                 continue;
             }
 
             let segment = ProgramHeader {
-                segment_type,
-                file_offset: u64::from_le_bytes(data[offset+8..offset+16].try_into().unwrap()),
-                virtual_addr: u64::from_le_bytes(data[offset+16..offset+24].try_into().unwrap()),
-                file_size: u64::from_le_bytes(data[offset+32..offset+40].try_into().unwrap()),
-                memory_size: u64::from_le_bytes(data[offset+40..offset+48].try_into().unwrap()),
+                file_offset: u64::from_le_bytes(data[offset + 8..offset + 16].try_into().unwrap()),
+                virtual_addr: u64::from_le_bytes(
+                    data[offset + 16..offset + 24].try_into().unwrap(),
+                ),
+                file_size: u64::from_le_bytes(data[offset + 32..offset + 40].try_into().unwrap()),
+                memory_size: u64::from_le_bytes(data[offset + 40..offset + 48].try_into().unwrap()),
             };
 
             // 更新地址范围
